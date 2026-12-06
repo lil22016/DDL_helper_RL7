@@ -355,7 +355,7 @@ function onClick(e){
   if(act==='boxClose'){if(e.target.closest('.fd-shop')&&!a.matches('.gd-icon'))return;boxOpen=false;return render()}
   if(act==='shopClose'){if(e.target.closest('.fd-shop')&&!a.matches('.gd-icon'))return;shopOpen=false;return render()}
   if(act==='buy'){if(G()?.buyFood?.(a.dataset.id))say(`Bought ${gname(a.dataset.id)}.`,`买了${goods()[a.dataset.id]?.e||''}${gname(a.dataset.id)}。`);return render()}
-  if(act==='chars'){close(false);try{Char.openCharacters()}catch{}return}
+  if(act==='chars'){close(false);withChar(C=>C.openCharacters());return}
   if(act==='rmimg'){e.preventDefault();pet(cur)[a.dataset.k]='';touch(cur);persist();return render()}
   if(act==='fitReset'){pet(cur).fit={s:.9,x:0,y:0};touch(cur);persist();return render()}
   if(act==='resetReplies'){F.replies={};persist();return render()}
@@ -387,8 +387,8 @@ function injectMenu(){
   sec.innerHTML=`<div class="section-label">👥 ${L('CHARACTERS','角色')}</div><div class="sb-feed-list">${profiles().map(p=>`<button type="button" class="sb-feed-who" data-sb-char="${esc(p.id)}" title="${L('Edit','编辑')}">${avatar(p,'sb-feed-ava')}<span>${esc(p.name)}</span></button>`).join('')}<button type="button" class="sb-feed-who sb-feed-add" data-sb-add>＋<span>${L('Add','添加')}</span></button></div>`;
   const g=body.querySelector('#sbGarden');if(g)g.after(bar);else body.prepend(bar);
   bar.after(sec);
-  sec.querySelectorAll('[data-sb-char]').forEach(b=>b.onclick=()=>{try{closeSidebar()}catch{}const id=b.dataset.sbChar;try{if(id==='main')Char.openSettings();else Char.openCharacters(id)}catch{}});
-  sec.querySelector('[data-sb-add]').onclick=()=>{try{closeSidebar()}catch{}try{Char.openCharacters('new')}catch{}};
+  sec.querySelectorAll('[data-sb-char]').forEach(b=>b.onclick=()=>{try{closeSidebar()}catch{}const id=b.dataset.sbChar;withChar(C=>{if(id==='main')C.openSettings();else C.openCharacters(id)})});
+  sec.querySelector('[data-sb-add]').onclick=()=>{try{closeSidebar()}catch{}withChar(C=>C.openCharacters('new'))};
 }
 try{const _o=openSidebar;openSidebar=function(){_o.apply(this,arguments);injectMenu()};const sb=document.querySelector('#sidebarBtn');if(sb)sb.onclick=openSidebar}catch{}
 try{const _c=collectGardenState;collectGardenState=async function(){const s=await _c.apply(this,arguments);s.feed=F;return s}}catch{}

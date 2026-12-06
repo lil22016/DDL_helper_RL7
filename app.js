@@ -1409,6 +1409,18 @@ function openBackup(){
   $('#restoreFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text()),arr=Array.isArray(data)?data:data.tasks;if(!Array.isArray(arr))throw Error();for(const t of arr)if(t.id&&t.title&&t.date)await idbPut(t);closeModal();await refresh();toast(`Restored ${arr.length} tasks.`)}catch{toast('That backup file could not be read.')}}
 }
 function hideToast(){const t=$('#toast');t.classList.remove('show','actionable');t.innerHTML=''}
+/* open a character panel; if js/character.js never loaded on this device (window.Char missing), load it again instead of failing silently */
+function withChar(fn){
+  const zh=typeof uiLanguage!=='undefined'&&uiLanguage==='zh';
+  const run=()=>{try{fn(window.Char)}catch(e){console.error(e);toast((zh?'角色设置打不开：':'Couldn’t open character settings: ')+(e&&e.message||e),5000)}};
+  if(window.Char)return run();
+  if(window.__charLoading)return;window.__charLoading=true;
+  toast(zh?'正在加载角色模块…':'Loading characters…');
+  const sc=document.createElement('script');sc.src='js/character.js?v=15&r='+Date.now();
+  sc.onload=()=>{window.__charLoading=false;if(!window.Char){toast(zh?'角色模块加载失败，请刷新页面。':'Couldn’t load characters — please refresh.',5000);return}try{renderAll()}catch{}try{window.Feed?.refresh()}catch{}run()};
+  sc.onerror=()=>{window.__charLoading=false;toast(zh?'角色模块没加载成功，请检查网络后刷新页面。':'Couldn’t load characters — check your connection and refresh.',5000)};
+  document.head.appendChild(sc);
+}
 function toast(msg,duration=2300){
   const t=$('#toast');t.classList.remove('actionable');t.innerHTML=`<span>${escapeHtml(msg)}</span>`;t.classList.add('show');
   clearTimeout(toast._t);toast._t=setTimeout(hideToast,duration);
@@ -2178,7 +2190,7 @@ function openSidebar(){
     catch(e){console.error(e);toast(zh?'同步失败，请稍后再试。':'Sync failed. Try again later.')}
     finally{b.disabled=false;b.textContent=zh?'🔄 立即同步':'🔄 Sync now'}
   };
-  $('#sbCharacter').onclick=()=>{closeSidebar();if(window.Char)Char.openSettings()};
+  $('#sbCharacter').onclick=()=>{closeSidebar();withChar(C=>C.openSettings())};
   const color=$('#lokiColor'),emoji=$('#lokiEmoji');
   color.oninput=()=>{lokiCfg.color=color.value;saveLokiCfg();applyLokiAppearance();queueCloudSync();renderLoki()};
   emoji.oninput=()=>{lokiCfg.emoji=emoji.value.trim().slice(0,8);saveLokiCfg();$('#lokiPreviewEmoji').textContent=lokiCfg.emoji||'✨';queueCloudSync();renderLoki()};

@@ -676,7 +676,7 @@ function onClick(e){
     if(act==='sendSuggest')return openSheet('suggest');
     if(act==='suggestSend')return sendSuggestions();
     if(act==='undoSuggest'){OPS=[];saveOps();recompute();sel={inv:null,cell:null};return render()}
-    if(act==='charSettings'){closeGarden(false);try{Char.openSettings()}catch{}return}
+    if(act==='charSettings'){closeGarden(false);withChar(C=>C.openSettings());return}
     if(act==='tools'){toolsOpen=!toolsOpen;try{localStorage.setItem(TOOLS_KEY,toolsOpen?'1':'0')}catch{}renderSocial();renderTools();return}
     if(act==='chatOpen')return openChat();
     if(act==='chatClose')return closeChat();
