@@ -349,3 +349,10 @@ html[data-theme] .gd-root .gd-chat-ref{background:#eef6e9!important;color:#2f5a3
 html[data-theme] .gd-root .gd-op-warn,html[data-theme] .gd-root .gd-pv-bad{color:#b4462f!important}
 html[data-theme] .gd-root .gd-pv-sum{color:#4c5d50!important}
 .gd-checks input{flex:none}
+/* phones: back + title on the first line; coins and the 🧺 / 🏠 / Shop buttons on the second */
+@media(max-width:480px){
+  .gd-head{flex-wrap:wrap;row-gap:8px;gap:8px}
+  .gd-title{flex:1 1 calc(100% - 110px)}
+  .gd-wallet{order:3;flex:1 1 auto;display:flex!important;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:6px}
+  .gd-head .gd-quick,.gd-head .gd-shop-btn{order:4}
+}

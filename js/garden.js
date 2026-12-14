@@ -368,6 +368,7 @@ function ensureRoot(){
       <div class="gd-title" id="gdTitle"></div>
       <div class="gd-wallet" id="gdWallet"></div>
       <button class="gd-btn gd-quick" type="button" data-gd="toFeed" title="${L('Treats & Gifts','投喂与送礼')}">🧺 <span>${L('Treats & Gifts','投喂与送礼')}</span></button>
+      <button class="gd-btn gd-quick" type="button" data-gd="toHouse" title="${L('House','小屋')}">🏠 <span>${L('House','小屋')}</span></button>
       <button class="gd-btn gd-btn-primary gd-shop-btn" type="button" data-gd="shop">${L('Shop','商城')}</button>
     </header>
     <nav class="gd-switch" id="gdSwitch" role="tablist"></nav>
@@ -560,7 +561,7 @@ function charFarm(){
   for(let i=0;i<6;i++){const r=RECIPES.find(r=>Object.entries(r.need).every(([k,n])=>(S.pantry[k]||0)>=n)&&(S.pantry[r.id]||0)<2);if(!r||!applyOp(S,{t:'cook',id:r.id}))break;made.push(r.id)}
   if(flowerCount(S)>=BOUQUET_MIN&&!(S.pantry.bouquet>0)){const picks={};let need=BOUQUET_MIN;for(const [k,n] of Object.entries(S.pantry)){if(!GOODS[k]?.flower||need<=0)continue;const x=Math.min(n,need);picks[k]=x;need-=x}if(applyOp(S,{t:'bouquet',picks}))made.push('bouquet')}
   for(const [k,n] of Object.entries(S.pantry)){if(k==='bouquet'||GOODS[k]?.flower)continue;const keep=GOODS[k].food?2:3;if(n>keep){const g=S.gold;applyOp(S,{t:'sell',id:k,n:n-keep});sold+=S.gold-g}}
-  const canEx=Math.floor((S.gold||0)/GOLD_PER_CHECK);if(canEx>0&&applyOp(S,{t:'exchange',n:canEx}))ex=canEx;
+  const keep=Math.max(0,Number(window.House?.charReserve?.())||0),canEx=Math.floor(Math.max(0,(S.gold||0)-keep)/GOLD_PER_CHECK); // keeps some gold for the shared houseif(canEx>0&&applyOp(S,{t:'exchange',n:canEx}))ex=canEx;
   charGift();
   if(!Object.keys(got).length&&!made.length&&!sold)return;
   const bits=[Object.keys(got).length?L('harvested ','收了 ')+Object.entries(got).map(([k,n])=>`${GOODS[k].e}×${n}`).join(' '):'',made.length?L('cooked ','做了 ')+made.map(k=>GOODS[k].e).join(''):'',sold?L(`sold for 🪙${fmt(sold)}`,`卖了 🪙${fmt(sold)}`):'',ex?L(`traded for ✓${ex}`,`换了 ✓${ex}`):''].filter(Boolean);
@@ -690,6 +691,7 @@ function onClick(e){
     if(act==='openTab'){tab=a.dataset.tab;return openShop()}
     if(act==='bq'){const k=a.dataset.id;bq[k]=Math.max(0,Math.min(MINE.pantry[k]||0,(bq[k]||0)+Number(a.dataset.d)));if(!bq[k])delete bq[k];return renderShop()}
     if(act==='makeBouquet'){if(!applyOp(MINE,{t:'bouquet',picks:{...bq}})){if(lastErr)say(lastErr,lastErr);return}bq={};persistMine();celebrate();say('A bouquet! 💐','扎好了一束花 💐');render();return renderShop()}
+    if(act==='toHouse'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.House?.open({from:'garden',fromMenu:fm})}catch{}},180);return}
     if(act==='giftBox'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.Feed?.open('main',{fromMenu:fm,box:'in'})}catch{}},180);return}
     if(act==='giveBouquet'||act==='toFeed'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.Feed?.open('main',{fromMenu:fm,mode:act==='giveBouquet'?'gift':'feed'})}catch{}},180);return}
     if(act==='sell'||act==='buyfood'||act==='cook'||act==='exchange')return market(act,a.dataset.id,+a.dataset.n||1);
@@ -1178,6 +1180,10 @@ window.DeadlineGarden={open:openGarden,close:closeGarden,refresh:()=>{recompute(
   charPantry:()=>({...CHARB.pantry}),isEdible,
   buyFood:id=>{if(!applyOp(MINE,{t:'buyfood',id})){if(lastErr)say(lastErr,lastErr);return false}persistMine();if(view==='mine')G=MINE;if(isOpen())render();return true},
   gold:()=>MINE.gold||0,
+  /* gold for the shared house (house.js): 'me' = your garden, 'char' = the character's */
+  wallet:{gold:w=>(w==='char'?CHARB:MINE).gold||0,
+    spend:(w,n)=>{const S=w==='char'?CHARB:MINE;n=r1(n);if(!(n>0))return true;if((S.gold||0)+1e-9<n)return false;S.gold=r1(S.gold-n);if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render();return true},
+    add:(w,n)=>{const S=w==='char'?CHARB:MINE;n=r1(n);if(!(n>0))return;S.gold=r1((S.gold||0)+n);if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render()}},
   giftToChar:id=>{if(!(MINE.pantry[id]>0))return false;MINE.pantry[id]--;if(!MINE.pantry[id])delete MINE.pantry[id];MINE.gifts.push({id:uid(),dir:'out',item:id,cid:'main',at:Date.now()});MINE.gifts=MINE.gifts.slice(-300);persistMine();recompute();if(isOpen())render();return true},
   gifts:()=>MINE.gifts.map(x=>({...x})),panelHtml:tab=>tab==='kitchen'?kitchenBody(true):marketBody(),panelAct,_autoPlant:()=>{CHARB.lastAuto='';return maybeAutoPlant()},_visit:()=>maybeVisit(true)};
 })();
