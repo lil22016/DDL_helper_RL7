@@ -6,7 +6,7 @@
    State: localStorage + cloud field `house`. Merge: items/rooms by their own edit time, everything else unioned. */
 (function(){
 'use strict';
-const KEY='deadline-garden-house-v1',N=8,WH=4.5,TW=64,TH=32,WT=.3,SLAB=.35,WEEK_MAX=2,SESSION_MAX=2,LISTING_MAX=30,RESERVE=200,FULL=.5;
+const KEY='deadline-garden-house-v1',N=8,WH=4.5,TW=64,TH=32,WT=.3,SLAB=.35,WEEK_MAX=2,SESSION_MAX=2,LISTING_MAX=30,FULL=.5;
 const zh=()=>typeof uiLanguage!=='undefined'&&uiLanguage==='zh';
 const L=(en,cn)=>zh()?cn:en;
 const esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -24,6 +24,11 @@ const GD=()=>window.DeadlineGarden;
 const gold=w=>{try{return GD().wallet.gold(w)}catch{return 0}};
 const spend=(w,n)=>{try{return GD().wallet.spend(w,n)}catch{return false}};
 const addGold=(w,n)=>{try{GD().wallet.add(w,n)}catch{}};
+const RATE=10,checks=w=>{try{return Math.floor(GD().wallet.checks(w))}catch{return 0}};
+const funds=w=>gold(w)+checks(w)*RATE; // gold plus what their ✓ would turn into
+const needChecks=(w,price)=>Math.max(0,Math.ceil((price-gold(w))/RATE));
+/* short of gold? turn just enough ✓ into gold (1 ✓ = 10 🪙) */
+function cover(w,price){if(gold(w)+1e-9>=price)return true;const n=needChecks(w,price);if(n>checks(w))return false;try{return GD().wallet.toGold(w,n)&&gold(w)+1e-9>=price}catch{return false}}
 function shade(c,a){if(!/^#[0-9a-f]{6}$/i.test(c))return c;const n=parseInt(c.slice(1),16),t=a<0?0:255,p=Math.abs(a),f=x=>Math.round(x+(t-x)*p);return '#'+[(n>>16)&255,(n>>8)&255,n&255].map(f).map(x=>x.toString(16).padStart(2,'0')).join('')}
 
 /* ---------- isometric drawing ----------
@@ -539,6 +544,7 @@ function onClick(e){
     case 'close':return closeSheet();
     case 'tab':shopTab=a.dataset.tab;return renderSheet();
     case 'buy':return buy(a.dataset.id);
+    case 'useChecks':{const d=def(a.dataset.id);if(d&&cover('me',d.p))buy(a.dataset.id);return}
     case 'payFor':return askChar('pay',a.dataset.id);
     case 'borrow':return askChar('borrow',a.dataset.id);
     case 'styleBuy':return buyStyle(a.dataset.k,a.dataset.id);
@@ -600,19 +606,19 @@ function tick(){
 }
 async function askChar(kind,kindId){
   const d=def(kindId);if(!d||busy)return;if(!charActive())return say('Set up an API for the character first.','先给角色配置 API。');
-  const short=Math.ceil(d.p-gold('me')),cg=Math.floor(gold('char'));
+  const short=Math.ceil(d.p-gold('me')),cg=Math.floor(funds('char'));
   closeSheet();busy=L('thinking','正在想');render();
   const nmc=cname(),me=uname();let res={agree:false,amount:0,reply:''};
   if(cg<(kind==='pay'?d.p:short)){res={agree:false,amount:0,reply:(()=>{try{return Char.LR('I don’t have enough gold myself.','我自己的金币也不够。')}catch{return L('Not enough gold.','金币不够。')}})()}}
   else try{
     const loanTxt=H.loans.filter(l=>l.amount>l.repaid).map(l=>l.dir==='in'?`${me} still owes you 🪙${l.amount-l.repaid}`:`you still owe ${me} 🪙${l.amount-l.repaid}`).join('; ');
     const q=kind==='pay'?`${me} wants a ${d.en} (🪙${d.p}) for the house you share and asks YOU to pay for it. It would stay ${me}'s piece.`:`${me} wants a ${d.en} (🪙${d.p}) for the house you share but is 🪙${short} short, and asks to BORROW 🪙${short} from you.`;
-    const j=await Char.askJSON(Char.personaSystem(),`${q}\nYour gold: 🪙${cg}. ${me}'s gold: 🪙${fmt(gold('me'))}. ${loanTxt||'No open loans between you.'}\nDecide in character.\nJSON shape: {"agree":true,"reply":"what you say, 1-2 sentences"}`,{maxTokens:400});
+    const j=await Char.askJSON(Char.personaSystem(),`${q}\nYour gold (counting your ✓ at 1 ✓ = ${RATE} 🪙): 🪙${cg}. ${me}'s gold: 🪙${fmt(gold('me'))}. ${loanTxt||'No open loans between you.'}\nDecide in character.\nJSON shape: {"agree":true,"reply":"what you say, 1-2 sentences"}`,{maxTokens:400});
     res={agree:!!j.agree,amount:short,reply:String(j.reply||'').trim().slice(0,300)};
   }catch(e){busy='';bubble={text:L(`(Couldn't reach ${nmc}: ${e.message})`,`（联系不上${nmc}：${e.message}）`)};return render()}
   busy='';
-  if(res.agree&&kind==='pay'&&spend('char',d.p)){if(d.listing)d.listing.sold++;const it=newItem(kindId,'me','char');sel={id:it.id,bag:true};save();try{confetti()}catch{};bubble={text:res.reply,note:L(`${nmc} paid 🪙${d.p} for your ${d.en}. It's in storage.`,`${nmc}帮你付了 🪙${d.p}，${d.cn}放进储物间了。`)}}
-  else if(res.agree&&kind==='borrow'&&spend('char',short)){addGold('me',short);H.loans.push({id:uid(),at:Date.now(),dir:'in',amount:short,repaid:0,why:d.id});save();bubble={text:res.reply,note:L(`Borrowed 🪙${short} from ${nmc}.`,`向${nmc}借了 🪙${short}。`)};render();return buy(kindId)}
+  if(res.agree&&kind==='pay'&&cover('char',d.p)&&spend('char',d.p)){if(d.listing)d.listing.sold++;const it=newItem(kindId,'me','char');sel={id:it.id,bag:true};save();try{confetti()}catch{};bubble={text:res.reply,note:L(`${nmc} paid 🪙${d.p} for your ${d.en}. It's in storage.`,`${nmc}帮你付了 🪙${d.p}，${d.cn}放进储物间了。`)}}
+  else if(res.agree&&kind==='borrow'&&cover('char',short)&&spend('char',short)){addGold('me',short);H.loans.push({id:uid(),at:Date.now(),dir:'in',amount:short,repaid:0,why:d.id});save();bubble={text:res.reply,note:L(`Borrowed 🪙${short} from ${nmc}.`,`向${nmc}借了 🪙${short}。`)};render();return buy(kindId)}
   else bubble={text:res.reply||L('No.','不行。'),note:L('Declined.','没答应。')};
   render();
 }
@@ -638,6 +644,7 @@ function card(kind,extra=''){
   const size=d.layer==='wall'?L(`${d.w} wide · wall`,`${d.w} 格宽 · 墙上`):d.layer==='small'?L('small · fits on tables','小件 · 可放桌上'):`${d.w}×${d.d}${d.surf?L(' · things fit on top',' · 上面能放东西'):''}`;
   return `<div class="hs-card"><div class="hs-card-art">${thumb(kind)}</div><div class="hs-card-name">${esc(nm(d))}</div><div class="hs-card-meta">${esc(size)}${own?` · ${L('owned','已有')} ${own}`:''}${d.listing&&d.listing.stock?` · ${L('left','剩')} ${stockLeft(d.listing)}`:''}</div>
   ${sold?`<button type="button" class="hs-buy" disabled>${L('Sold out','已售罄')}</button>`:`<button type="button" class="hs-buy${poor?' poor':''}" data-hs="buy" data-id="${esc(kind)}">🪙 ${d.p}</button>`}
+  ${!sold&&poor&&funds('me')>=d.p?`<button type="button" class="hs-mini hs-wide" data-hs="useChecks" data-id="${esc(kind)}">${L(`Use ✓${needChecks('me',d.p)} to make up 🪙${Math.ceil(d.p-gold('me'))}`,`用 ✓${needChecks('me',d.p)} 补上 🪙${Math.ceil(d.p-gold('me'))}`)}</button>`:''}
   ${!sold&&poor&&act?`<div class="hs-card-row"><button type="button" class="hs-mini" data-hs="payFor" data-id="${esc(kind)}">${esc(L(`Ask ${cname()} to pay`,`请${cname()}代付`))}</button><button type="button" class="hs-mini" data-hs="borrow" data-id="${esc(kind)}">${L(`Borrow 🪙${Math.ceil(d.p-gold('me'))}`,`借 🪙${Math.ceil(d.p-gold('me'))}`)}</button></div>`:''}${extra}</div>`;
 }
 function renderSheet(){
@@ -729,7 +736,7 @@ function answerAsk(id,yes){
   if(yes){
     if(n.ask==='pay'){if(!d)return;if(!spend('me',d.p))return say(`You need 🪙${fmt(d.p-gold('me'))} more.`,`还差 🪙${fmt(d.p-gold('me'))}。`);if(d.listing)d.listing.sold++;const it=newItem(n.what,'char','me');placeFor(it,n.want);n.item=it.id}
     else{const amt=n.amount;if(!spend('me',amt))return say(`You need 🪙${fmt(amt-gold('me'))} more.`,`还差 🪙${fmt(amt-gold('me'))}。`);addGold('char',amt);H.loans.push({id:uid(),at:Date.now(),dir:'out',amount:amt,repaid:0,why:n.what});
-      if(d&&spend('char',d.p)){if(d.listing)d.listing.sold++;const it=newItem(n.what,'char','char');placeFor(it,n.want);n.item=it.id}}
+      if(d&&cover('char',d.p)&&spend('char',d.p)){if(d.listing)d.listing.sold++;const it=newItem(n.what,'char','char');placeFor(it,n.want);n.item=it.id}}
     try{confetti()}catch{}
   }
   n.status='done';n.result=yes?'yes':'no';n.at2=Date.now();save();render();
@@ -768,13 +775,13 @@ function applyActions(rm,j,ctx){
   const sayTxt=String(j.say||'').trim().slice(0,300);
   for(const a of acts){
     if(!a||typeof a!=='object')continue;const kind=String(a.do||'');
-    if(kind==='ask'){if(asked)continue;const d=def(String(a.id||''));if(!d)continue;const ask=a.kind==='borrow'?'borrow':'pay',want=candFrom(a,d,rm);
-      H.notes.push({id:uid(),at:Date.now(),at2:Date.now(),from:'char',kind:'ask',ask,what:d.id,price:d.p,amount:ask==='borrow'?Math.max(1,Math.min(d.p,Math.floor(Number(a.amount)||Math.ceil(d.p-gold('char'))))):0,want,msgs:sayTxt?[{id:uid(),role:'char',text:sayTxt,at:Date.now()}]:[],status:'open',seen:false});asked=true;continue}
+    if(kind==='ask'){if(asked)continue;const d=def(String(a.id||''));if(!d||funds('char')>=d.p)continue;const ask=a.kind==='borrow'?'borrow':'pay',want=candFrom(a,d,rm);
+      H.notes.push({id:uid(),at:Date.now(),at2:Date.now(),from:'char',kind:'ask',ask,what:d.id,price:d.p,amount:ask==='borrow'?Math.max(1,Math.min(d.p,Math.ceil(d.p-funds('char')))):0,want,msgs:sayTxt?[{id:uid(),role:'char',text:sayTxt,at:Date.now()}]:[],status:'open',seen:false});asked=true;continue}
     if(n>=SESSION_MAX)continue;
     if(kind==='buy'){
-      if(ctx.full)continue;const d=def(String(a.id||''));if(!d||(d.listing&&stockLeft(d.listing)<1))continue;if(gold('char')<d.p)continue;
+      if(ctx.full)continue;const d=def(String(a.id||''));if(!d||(d.listing&&stockLeft(d.listing)<1))continue;if(funds('char')<d.p)continue;
       const c=candFrom(a,d,rm);const spot=c&&check(c,d,null)?{...c,...check(c,d,null)}:findSpot(rm,d,c,null);if(!spot)continue;
-      if(!spend('char',d.p))continue;if(d.listing)d.listing.sold++;const it=newItem(d.id,'char','char');setPos(it,spot);n++;continue;
+      if(!cover('char',d.p)||!spend('char',d.p))continue;if(d.listing)d.listing.sold++;const it=newItem(d.id,'char','char');setPos(it,spot);n++;continue;
     }
     const id=ctx.refs[String(a.item||'').trim()]||ctx.refs['#'+String(a.item||'').replace(/\D/g,'')];const it=id&&H.items[id];if(!it)continue;const d=def(it.kind);
     const before=posOf(it);
@@ -802,11 +809,11 @@ ${ctx.grid}
 In the room:
 ${ctx.lines.join('\n')||'nothing yet'}
 Walls: ${WALLS[R.wall].en}; floor: ${FLOORS[R.floor].en}. Wall pieces go on the "left" or "right" wall at "pos" 1–${N} (from the back corner) and "height" low/mid/high.
-Your gold: 🪙${fmt(shop.g)}. ${me}'s gold: 🪙${fmt(gold('me'))}.
+Your gold: 🪙${fmt(shop.g)}, plus ${checks('char')} ✓ that turn into gold automatically when you buy (1 ✓ = ${RATE} 🪙) — so you can spend up to 🪙${fmt(funds('char'))}. ${me}'s gold: 🪙${fmt(gold('me'))}.
 Shop (id | name | price 🪙 | size):
 ${shop.text}
 ${mine.length?`Since your last visit:\n${mine.join('\n')}\n`:''}${ctx.full?'The room is already fairly full: do NOT buy anything new. Only move, turn, or put things away to make it nicer.':'You may buy at most one new piece, and only if the room really needs it.'}
-Make at most ${SESSION_MAX} changes that you genuinely want — or none if you like it as it is. You may move ${me}'s things too, but they will see it and may move them back; if you do, leave them a short note. If you really want something you can't afford, you may "ask" ${me} to pay for it or lend you gold.
+Make at most ${SESSION_MAX} changes that you genuinely want — or none if you like it as it is. You may move ${me}'s things too, but they will see it and may move them back; if you do, leave them a short note. If you really want something you can't afford even with your ✓, you may "ask" ${me} to pay for it or lend you gold.
 JSON shape: {"actions":[{"do":"buy","id":"armchair","at":"3,1","rot":0},{"do":"buy","id":"painting","wall":"left","pos":3,"height":"mid"},{"do":"move","item":"#2","at":"5,4","rot":1},{"do":"store","item":"#3"},{"do":"ask","kind":"pay","id":"bookshelf","at":"1,2"}],"notes":{"#2":"note to ${me} about their piece you moved"},"say":"one or two sentences in character about the room"}`;
     const j=await Char.askJSON(Char.personaSystem(),prompt,{maxTokens:900,temperature:1});
     const n=applyActions(rm,j,ctx);
@@ -848,7 +855,5 @@ setTimeout(()=>{try{tick()}catch{}},6000);
 setTimeout(()=>{charSession().catch(()=>{})},20000);
 setInterval(()=>{if(!document.hidden){try{tick()}catch{}charSession().catch(()=>{})}},30*60000);
 window.House={open,close:()=>close(''),refresh:()=>render(),
-  /* the character keeps some gold for furniture while any room is open to them */
-  charReserve:()=>charActive()&&ROOMS.some(r=>!H.rooms[r.id].lock)?RESERVE:0,
   _visit:()=>charSession(true),_state:()=>H,_catalog:F};
 })();

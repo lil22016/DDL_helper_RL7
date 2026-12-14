@@ -297,6 +297,7 @@ function applyOp(S,op){
     case 'cook':{const r=RECIPES.find(x=>x.id===op.id);if(!r)return false;for(const [k,n] of Object.entries(r.need))if((S.pantry[k]||0)<n){lastErr=L(`Not enough ${goodName(k)}.`,`${goodName(k)}不够。`);return false}for(const [k,n] of Object.entries(r.need)){S.pantry[k]-=n;if(!S.pantry[k])delete S.pantry[k]}S.pantry[r.id]=(S.pantry[r.id]||0)+1;return true}
     case 'bouquet':{const picks=op.picks||{},tot=Object.values(picks).reduce((a,b)=>a+(b|0),0);if(tot<BOUQUET_MIN){lastErr=L(`A bouquet needs at least ${BOUQUET_MIN} flowers.`,`花束至少要 ${BOUQUET_MIN} 朵花。`);return false}for(const [k,n] of Object.entries(picks))if(!GOODS[k]?.flower||(S.pantry[k]||0)<(n|0))return false;for(const [k,n] of Object.entries(picks)){S.pantry[k]-=n|0;if(!S.pantry[k])delete S.pantry[k]}S.pantry.bouquet=(S.pantry.bouquet||0)+1;return true}
     case 'exchange':{const n=Math.max(1,op.n|0);if((S.gold||0)<n*GOLD_PER_CHECK){lastErr=L(`You need ${n*GOLD_PER_CHECK} 🪙.`,`需要 ${n*GOLD_PER_CHECK} 🪙。`);return false}S.gold=r1(S.gold-n*GOLD_PER_CHECK);S.boughtChecks=(S.boughtChecks||0)+n;return true}
+    case 'unexchange':{const n=Math.max(1,op.n|0);if(!charge(S,n))return false;S.gold=r1((S.gold||0)+n*GOLD_PER_CHECK);return true}
     case 'move':{if(op.from===op.to||!S.cells[op.from]||!inRange(S,op.to))return false;const a=S.cells[op.from],b=S.cells[op.to];S.cells[op.to]=a;if(b)S.cells[op.from]=b;else delete S.cells[op.from];return true}
     case 'store':{const c=S.cells[op.at];if(!c)return false;S.inv[c.item]=(S.inv[c.item]||0)+1;delete S.cells[op.at];return true}
     case 'flip':{const c=S.cells[op.at];if(!c)return false;c.flip=!c.flip;return true}
@@ -531,11 +532,12 @@ function tend(at,k){
   recompute();say(k==='f'?'12 h sooner.':'6 h sooner.',k==='f'?'施肥了，提前 12 小时。':'浇水了，提前 6 小时。');render();
 }
 function market(act,id,n){
-  const op=act==='sell'?{t:'sell',id,n}:act==='buyfood'?{t:'buyfood',id}:act==='cook'?{t:'cook',id}:{t:'exchange',n};
+  const op=act==='sell'?{t:'sell',id,n}:act==='buyfood'?{t:'buyfood',id}:act==='cook'?{t:'cook',id}:act==='unexchange'?{t:'unexchange',n}:{t:'exchange',n};
   if(!applyOp(MINE,op)){if(lastErr)say(lastErr,lastErr);return}
   persistMine();G=view==='mine'?MINE:G;
   if(act==='cook'){celebrate();say(`Made ${goodName(id)}!`,`做好了${GOODS[id].e}${goodName(id)}！`)}
   else if(act==='exchange'){celebrate();say(`+${n} ✓`,`换到 ${n} ✓`)}
+  else if(act==='unexchange'){celebrate();say(`+${n*GOLD_PER_CHECK} 🪙`,`换到 ${n*GOLD_PER_CHECK} 🪙`)}
   else if(act==='buyfood')say(`Bought ${goodName(id)}.`,`买了${GOODS[id].e}${goodName(id)}。`);
   render();renderShop();
 }
@@ -561,7 +563,7 @@ function charFarm(){
   for(let i=0;i<6;i++){const r=RECIPES.find(r=>Object.entries(r.need).every(([k,n])=>(S.pantry[k]||0)>=n)&&(S.pantry[r.id]||0)<2);if(!r||!applyOp(S,{t:'cook',id:r.id}))break;made.push(r.id)}
   if(flowerCount(S)>=BOUQUET_MIN&&!(S.pantry.bouquet>0)){const picks={};let need=BOUQUET_MIN;for(const [k,n] of Object.entries(S.pantry)){if(!GOODS[k]?.flower||need<=0)continue;const x=Math.min(n,need);picks[k]=x;need-=x}if(applyOp(S,{t:'bouquet',picks}))made.push('bouquet')}
   for(const [k,n] of Object.entries(S.pantry)){if(k==='bouquet'||GOODS[k]?.flower)continue;const keep=GOODS[k].food?2:3;if(n>keep){const g=S.gold;applyOp(S,{t:'sell',id:k,n:n-keep});sold+=S.gold-g}}
-  const keep=Math.max(0,Number(window.House?.charReserve?.())||0),canEx=Math.floor(Math.max(0,(S.gold||0)-keep)/GOLD_PER_CHECK); // keeps some gold for the shared houseif(canEx>0&&applyOp(S,{t:'exchange',n:canEx}))ex=canEx;
+  const canEx=Math.floor((S.gold||0)/GOLD_PER_CHECK);if(canEx>0&&applyOp(S,{t:'exchange',n:canEx}))ex=canEx;
   charGift();
   if(!Object.keys(got).length&&!made.length&&!sold)return;
   const bits=[Object.keys(got).length?L('harvested ','收了 ')+Object.entries(got).map(([k,n])=>`${GOODS[k].e}×${n}`).join(' '):'',made.length?L('cooked ','做了 ')+made.map(k=>GOODS[k].e).join(''):'',sold?L(`sold for 🪙${fmt(sold)}`,`卖了 🪙${fmt(sold)}`):'',ex?L(`traded for ✓${ex}`,`换了 ✓${ex}`):''].filter(Boolean);
@@ -694,7 +696,7 @@ function onClick(e){
     if(act==='toHouse'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.House?.open({from:'garden',fromMenu:fm})}catch{}},180);return}
     if(act==='giftBox'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.Feed?.open('main',{fromMenu:fm,box:'in'})}catch{}},180);return}
     if(act==='giveBouquet'||act==='toFeed'){const fm=fromMenu;closeGarden(false);setTimeout(()=>{try{window.Feed?.open('main',{fromMenu:fm,mode:act==='giveBouquet'?'gift':'feed'})}catch{}},180);return}
-    if(act==='sell'||act==='buyfood'||act==='cook'||act==='exchange')return market(act,a.dataset.id,+a.dataset.n||1);
+    if(act==='sell'||act==='buyfood'||act==='cook'||act==='exchange'||act==='unexchange')return market(act,a.dataset.id,+a.dataset.n||1);
     if(act==='visitAccept')return resolveVisit(true);
     if(act==='visitDecline')return resolveVisit(false);
     if(act==='visitChat'){const v=MINE.visit;if(!v||busy)return;const set=visitChecked();visitPicks={vid:v.id,set};const ops=v.ops.filter((_,i)=>set.has(i));chatAbout={vid:v.id,ops:ops.length?ops:[...v.ops],all:!ops.length||ops.length===v.ops.length,say:v.say||''};closeSheet();return openChat()}
@@ -725,7 +727,8 @@ function marketBody(){
     return `<div class="gd-market">
       <section><div class="gd-label">${L('SELL','卖出')}</div>${ks.length?`<div class="gd-goods">${ks.map(k=>`<div class="gd-goodrow"><span class="gd-goodico">${GOODS[k].e}</span><span><strong>${esc(goodName(k))}</strong><small>×${S.pantry[k]} · 🪙${GOODS[k].sell}</small></span><button type="button" class="gd-buy" data-gd="sell" data-id="${k}" data-n="1">${L('Sell 1','卖 1 个')}</button>${S.pantry[k]>1?`<button type="button" class="gd-btn" data-gd="sell" data-id="${k}" data-n="${S.pantry[k]}">${L('All','全部')} 🪙${GOODS[k].sell*S.pantry[k]}</button>`:''}</div>`).join('')}</div>`:`<p class="gd-note">${L('Nothing to sell yet — plant crops and harvest them.','还没有可卖的东西——种点作物收成吧。')}</p>`}</section>
       <section><div class="gd-label">${L('BUY WITH GOLD','用金币买')}</div><div class="gd-goods gd-goods-grid">${Object.entries(GOODS).filter(([,g])=>g.buy).map(([k,g])=>`<button type="button" class="gd-goodbuy${(S.gold||0)<g.buy?' poor':''}" data-gd="buyfood" data-id="${k}"><span>${g.e}</span><strong>${esc(goodName(k))}</strong><small>🪙${g.buy}</small></button>`).join('')}</div></section>
-      <section><div class="gd-label">${L('EXCHANGE','兑换')}</div><div class="gd-goodrow"><span class="gd-goodico">🪙</span><span><strong>${GOLD_PER_CHECK} 🪙 → 1 ✓</strong><small>${L(`You have 🪙${fmt(S.gold||0)}`,`你有 🪙${fmt(S.gold||0)}`)}</small></span><button type="button" class="gd-buy" data-gd="exchange" data-n="1"${maxEx<1?' disabled':''}>${L('Exchange 1','换 1 个')}</button>${maxEx>1?`<button type="button" class="gd-btn" data-gd="exchange" data-n="${maxEx}">${L(`All (${maxEx} ✓)`,`全部（${maxEx} ✓）`)}</button>`:''}</div></section>
+      <section><div class="gd-label">${L('EXCHANGE','兑换')}</div><div class="gd-goodrow"><span class="gd-goodico">🪙</span><span><strong>${GOLD_PER_CHECK} 🪙 → 1 ✓</strong><small>${L(`You have 🪙${fmt(S.gold||0)}`,`你有 🪙${fmt(S.gold||0)}`)}</small></span><button type="button" class="gd-buy" data-gd="exchange" data-n="1"${maxEx<1?' disabled':''}>${L('Exchange 1','换 1 个')}</button>${maxEx>1?`<button type="button" class="gd-btn" data-gd="exchange" data-n="${maxEx}">${L(`All (${maxEx} ✓)`,`全部（${maxEx} ✓）`)}</button>`:''}</div>
+      <div class="gd-goodrow"><span class="gd-goodico">✓</span><span><strong>1 ✓ → ${GOLD_PER_CHECK} 🪙</strong><small>${L(`You have ✓${fmt(availOf(S))}`,`你有 ✓${fmt(availOf(S))}`)}</small></span><button type="button" class="gd-buy" data-gd="unexchange" data-n="1"${availOf(S)<1?' disabled':''}>${L('Exchange 1','换 1 个')}</button>${availOf(S)>=5?`<button type="button" class="gd-btn" data-gd="unexchange" data-n="5">${L(`5 ✓ → ${5*GOLD_PER_CHECK} 🪙`,`5 ✓ → ${5*GOLD_PER_CHECK} 🪙`)}</button>`:''}</div></section>
     </div>`;
 }
 function kitchenBody(inFeed){
@@ -782,9 +785,9 @@ function renderShop(){
 function panelAct(act,ds){
   if(act==='bq'){const k=ds.id;bq[k]=Math.max(0,Math.min(MINE.pantry[k]||0,(bq[k]||0)+Number(ds.d)));if(!bq[k])delete bq[k];return true}
   if(act==='makeBouquet'){if(!applyOp(MINE,{t:'bouquet',picks:{...bq}})){if(lastErr)say(lastErr,lastErr);return true}bq={};persistMine();celebrate();say('A bouquet! 💐','扎好了一束花 💐');if(isOpen())render();return true}
-  if(act==='sell'||act==='buyfood'||act==='cook'||act==='exchange'){const id=ds.id,n=+ds.n||1;const op=act==='sell'?{t:'sell',id,n}:act==='buyfood'?{t:'buyfood',id}:act==='cook'?{t:'cook',id}:{t:'exchange',n};
+  if(act==='sell'||act==='buyfood'||act==='cook'||act==='exchange'||act==='unexchange'){const id=ds.id,n=+ds.n||1;const op=act==='sell'?{t:'sell',id,n}:act==='buyfood'?{t:'buyfood',id}:act==='cook'?{t:'cook',id}:act==='unexchange'?{t:'unexchange',n}:{t:'exchange',n};
     if(!applyOp(MINE,op)){if(lastErr)say(lastErr,lastErr);return true}persistMine();if(view==='mine')G=MINE;
-    if(act==='cook')say(`Made ${goodName(id)}!`,`做好了${GOODS[id].e}${goodName(id)}！`);else if(act==='exchange')say(`+${n} ✓`,`换到 ${n} ✓`);else if(act==='buyfood')say(`Bought ${goodName(id)}.`,`买了${GOODS[id].e}${goodName(id)}。`);else say(`Sold for 🪙${fmt(GOODS[id].sell*n)}.`,`卖了 🪙${fmt(GOODS[id].sell*n)}。`);
+    if(act==='cook')say(`Made ${goodName(id)}!`,`做好了${GOODS[id].e}${goodName(id)}！`);else if(act==='exchange')say(`+${n} ✓`,`换到 ${n} ✓`);else if(act==='unexchange')say(`+${n*GOLD_PER_CHECK} 🪙`,`换到 ${n*GOLD_PER_CHECK} 🪙`);else if(act==='buyfood')say(`Bought ${goodName(id)}.`,`买了${GOODS[id].e}${goodName(id)}。`);else say(`Sold for 🪙${fmt(GOODS[id].sell*n)}.`,`卖了 🪙${fmt(GOODS[id].sell*n)}。`);
     if(isOpen())render();return true}
   return false;
 }
@@ -1183,7 +1186,10 @@ window.DeadlineGarden={open:openGarden,close:closeGarden,refresh:()=>{recompute(
   /* gold for the shared house (house.js): 'me' = your garden, 'char' = the character's */
   wallet:{gold:w=>(w==='char'?CHARB:MINE).gold||0,
     spend:(w,n)=>{const S=w==='char'?CHARB:MINE;n=r1(n);if(!(n>0))return true;if((S.gold||0)+1e-9<n)return false;S.gold=r1(S.gold-n);if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render();return true},
-    add:(w,n)=>{const S=w==='char'?CHARB:MINE;n=r1(n);if(!(n>0))return;S.gold=r1((S.gold||0)+n);if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render()}},
+    add:(w,n)=>{const S=w==='char'?CHARB:MINE;n=r1(n);if(!(n>0))return;S.gold=r1((S.gold||0)+n);if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render()},
+    checks:w=>{if(w==='char')reconcileChar();return availOf(w==='char'?CHARB:MINE)},rate:GOLD_PER_CHECK,
+    /* ✓ → gold: n check marks become n×10 🪙 */
+    toGold:(w,n)=>{const S=w==='char'?CHARB:MINE;if(!applyOp(S,{t:'unexchange',n})){if(w!=='char'&&lastErr)say(lastErr,lastErr);return false}if(S===MINE)persistMine();else persistChar();recompute();if(isOpen())render();return true}},
   giftToChar:id=>{if(!(MINE.pantry[id]>0))return false;MINE.pantry[id]--;if(!MINE.pantry[id])delete MINE.pantry[id];MINE.gifts.push({id:uid(),dir:'out',item:id,cid:'main',at:Date.now()});MINE.gifts=MINE.gifts.slice(-300);persistMine();recompute();if(isOpen())render();return true},
   gifts:()=>MINE.gifts.map(x=>({...x})),panelHtml:tab=>tab==='kitchen'?kitchenBody(true):marketBody(),panelAct,_autoPlant:()=>{CHARB.lastAuto='';return maybeAutoPlant()},_visit:()=>maybeVisit(true)};
 })();

@@ -73,6 +73,7 @@ body.hs-open .toast{z-index:1100!important}body.hs-open #confettiCanvas{z-index:
 .hs-buy{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:9px 12px;border:0;border-radius:12px;background:#b8616a;color:#fff;font:inherit;font-weight:850;font-size:14px;cursor:pointer}
 .hs-buy.poor{background:#eee2de;color:#86706b}.hs-buy:disabled{background:#f1e9e6;color:#a8948f;cursor:default}
 .hs-card-row{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.hs-wide{width:100%;background:#e6f0e1;color:#2f5a3a}
 .hs-mini{padding:6px 4px;border:0;border-radius:10px;background:#fbefd9;color:#8a5a1e;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
 .hs-del{position:absolute;right:6px;top:6px;width:30px;height:30px;border:0;border-radius:10px;background:#f6ecec;cursor:pointer}
 .hs-swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
@@ -125,6 +126,7 @@ html[data-theme] .hs-sheet .hs-buy,html[data-theme] .hs-sheet .hs-msg.me p{color
 html[data-theme] .hs-sheet .hs-buy.poor{color:#86706b!important;background:#eee2de!important}
 html[data-theme] .hs-sheet .hs-buy:disabled{color:#a8948f!important;background:#f1e9e6!important}
 html[data-theme] .hs-sheet .hs-mini{color:#8a5a1e!important;background:#fbefd9!important;border:0!important}
+html[data-theme] .hs-sheet .hs-mini.hs-wide{color:#2f5a3a!important;background:#e6f0e1!important}
 html[data-theme] .hs-sheet :is(.hs-card,.hs-swatch,.hs-noteitem,.hs-drop){background:#fff!important}
 html[data-theme] .hs-sheet .hs-panel{background:#fffaf7!important;backdrop-filter:none!important}
 html[data-theme] .hs-sheet :is(input,select,textarea),html[data-theme] .hs-root :is(input[type=text],select,textarea){color:#3d2f2c!important;background:#fff!important}
